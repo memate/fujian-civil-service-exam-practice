@@ -9,7 +9,7 @@ const byId = L.questionByIdMap(questions);
 test("sample bank validates and covers six modules without duplicate ids", () => {
   const result = L.validateQuestionsArray(questions);
   assert.equal(result.ok, true, result.errors.join(";"));
-  assert.ok(questions.length >= 36 && questions.length <= 60, `count=${questions.length}`);
+  assert.ok(questions.length === 59, `count=${questions.length}`);
   const ids = new Set(questions.map((q) => q.id));
   assert.equal(ids.size, questions.length);
   for (const s of L.SUBJECTS) {
