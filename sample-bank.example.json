@@ -1,0 +1,41 @@
+{
+  "format": "minkao-public-bank-v1",
+  "version": 1,
+  "questions": [
+    {
+      "id": "demo-pol-001",
+      "subject": "politics",
+      "type": "single",
+      "stem": "示例：社会主义的根本任务是（　）。",
+      "options": [
+        "解放生产力",
+        "发展生产力",
+        "消灭剥削、消除两极分化",
+        "解放和发展生产力，消灭剥削、消除两极分化，最终达到共同富裕"
+      ],
+      "answer": [3],
+      "explanation": "完整表述同时包含生产力、剥削两极分化与共同富裕。",
+      "tactics": {
+        "identify": "抓‘根本任务’限定词",
+        "fast": "优先核对范围最完整的选项",
+        "skip": "若选项偷换为‘首要任务’可排除"
+      },
+      "provenance": "结构示例，非真实考题"
+    },
+    {
+      "id": "demo-num-001",
+      "subject": "quantity",
+      "type": "multiple",
+      "stem": "示例：下列各数中是质数的有（　）。【多选】",
+      "options": ["17", "21", "29", "33"],
+      "answer": [0, 2],
+      "explanation": "17、29为质数；21=3×7，33=3×11为合数。",
+      "tactics": {
+        "identify": "质数题先试除小质数",
+        "fast": "个位非0/5且不能被3整除时重点验证",
+        "skip": "超时可用平方根估算排除"
+      },
+      "provenance": "结构示例，非真实考题"
+    }
+  ]
+}
