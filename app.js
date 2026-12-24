@@ -196,7 +196,7 @@
   function startDaily() {
     const today = L.todayKey();
     if (state.session && state.session.mode === "daily" && state.session.date === today) {
-      showView("daily");
+      showView("session");
       return;
     }
     if (!confirmDiscardSession()) return;
@@ -223,7 +223,7 @@
     };
     review = null;
     saveState();
-    showView("daily");
+    showView("session");
   }
 
   function startDrill(subject) {
@@ -325,6 +325,7 @@
   function renderDaily() {
     const info = dailyInfo();
     const wrap = el("section", { class: "panel" });
+    main.appendChild(wrap);
     wrap.appendChild(el("h2", { text: "每日一练" }));
     const meta = el("p", { class: "muted" });
     meta.appendChild(document.createTextNode(`今天 ${info.today} · 本次 ${info.count} 题 · 覆盖六个模块`));
@@ -362,7 +363,6 @@
     const btn = el("button", { class: "btn primary", text: "开始今日练习", type: "button" });
     btn.addEventListener("click", startDaily);
     wrap.appendChild(btn);
-    main.appendChild(wrap);
   }
 
   function renderDrill() {
@@ -432,6 +432,7 @@
   }
 
   function renderSession() {
+    clear(main);
     const session = state.session;
     const map = byIdMap();
     if (!session || !session.questionIds || !session.questionIds.length) {
@@ -566,6 +567,7 @@
   }
 
   function renderReview() {
+    clear(main);
     if (!review) { showView("daily"); return; }
     const wrap = el("section", { class: "panel" });
     const e = review.entry;
@@ -650,6 +652,7 @@
   }
 
   function renderData() {
+    clear(main);
     const wrap = el("section", { class: "panel" });
     wrap.appendChild(el("h2", { text: "数据管理" }));
     wrap.appendChild(el("p", { class: "notice", text: "内置题库为原创模拟题，非官方真题；所有进度只保存在本机浏览器，不会上传。" }));
@@ -729,8 +732,8 @@
       state.session = null;
       review = null;
       saveState();
-      setIOStatus(`题库导入成功：${valid.questions.length} 题。`, "ok");
       renderData();
+      setIOStatus(`题库导入成功：${valid.questions.length} 题。`, "ok");
     } catch (err) {
       setIOStatus(`题库导入失败：${err.message || err}`, "error");
     }
@@ -773,8 +776,8 @@
       state.session = null;
       review = null;
       saveState();
-      setIOStatus("学习数据导入成功。", "ok");
       renderData();
+      setIOStatus("学习数据导入成功。", "ok");
     } catch (err) {
       setIOStatus(`学习数据导入失败：${err.message || err}`, "error");
     }
