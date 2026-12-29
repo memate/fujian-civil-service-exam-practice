@@ -4,11 +4,17 @@
   const L = window.MinkaoLogic;
   const SAMPLE = window.MinkaoQuestions.questions;
   const BANK_KEY = "minkaoPublicEdition.bank.v1";
+  const BANK_SOURCE_KEY = "minkaoPublicEdition.bankSource.v1";
   const STATE_KEY = "minkaoPublicEdition.state.v1";
   const MAX_HISTORY = 2000;
+  const BANK_SOURCE_BUILTIN = "builtin";
+  const BANK_SOURCE_IMPORTED = "imported";
 
   let bankQuestions = SAMPLE.slice();
   let bankMeta = { source: "sample", importedAt: null, count: SAMPLE.length };
+  let bankSource = BANK_SOURCE_BUILTIN;
+  let importedBank = null;
+  let importedBankInvalid = false;
   let state = loadState();
   let view = "daily";
   let review = null;
@@ -48,7 +54,7 @@
   }
 
   function safeRemove(key) {
-    try { localStorage.removeItem(key); } catch (_) {}
+    try { localStorage.removeItem(key); return true; } catch (_) { return false; }
   }
 
   function defaultState() {
@@ -82,35 +88,76 @@
 
   function saveState() {
     if (state.history.length > MAX_HISTORY) state.history = state.history.slice(-MAX_HISTORY);
-    safeSet(STATE_KEY, JSON.stringify(state));
+    return safeSet(STATE_KEY, JSON.stringify(state));
   }
 
-  function loadBank() {
+  function parseStoredBank() {
     const raw = safeGet(BANK_KEY);
-    if (!raw) {
-      bankQuestions = SAMPLE.slice();
-      bankMeta = { source: "sample", importedAt: null, count: SAMPLE.length };
-      return;
-    }
+    if (!raw) return null;
     try {
       const data = JSON.parse(raw);
       const valid = L.validateQuestionBank(data);
       if (valid.ok) {
-        bankQuestions = valid.questions;
-        bankMeta = { source: "imported", importedAt: data.importedAt || null, count: valid.questions.length };
-        return;
+        return {
+          raw,
+          data,
+          questions: valid.questions,
+          importedAt: data.importedAt || null,
+          count: valid.questions.length
+        };
       }
     } catch (_) {}
-    safeRemove(BANK_KEY);
-    bankQuestions = SAMPLE.slice();
-    bankMeta = { source: "sample", importedAt: null, count: SAMPLE.length };
+    return { invalid: true };
+  }
+
+  function applyBankSource(source) {
+    bankSource = source === BANK_SOURCE_IMPORTED && importedBank ? BANK_SOURCE_IMPORTED : BANK_SOURCE_BUILTIN;
+    if (bankSource === BANK_SOURCE_IMPORTED) {
+      bankQuestions = importedBank.questions;
+      bankMeta = { source: "imported", importedAt: importedBank.importedAt, count: importedBank.count };
+    } else {
+      bankQuestions = SAMPLE.slice();
+      bankMeta = { source: "sample", importedAt: null, count: SAMPLE.length };
+    }
+  }
+
+  function loadBank() {
+    const stored = parseStoredBank();
+    importedBank = stored && !stored.invalid ? stored : null;
+    importedBankInvalid = !!(stored && stored.invalid);
+    const requested = safeGet(BANK_SOURCE_KEY);
+    const preferred = requested === BANK_SOURCE_BUILTIN || requested === BANK_SOURCE_IMPORTED
+      ? requested
+      : importedBank ? BANK_SOURCE_IMPORTED : BANK_SOURCE_BUILTIN;
+    applyBankSource(preferred);
+  }
+
+  function captureBankStorage() {
+    return { bankRaw: safeGet(BANK_KEY), sourceRaw: safeGet(BANK_SOURCE_KEY) };
+  }
+
+  function restoreBankStorage(snapshot) {
+    let ok = true;
+    if (snapshot.bankRaw === null || snapshot.bankRaw === undefined) ok = safeRemove(BANK_KEY) && ok;
+    else ok = safeSet(BANK_KEY, snapshot.bankRaw) && ok;
+    if (snapshot.sourceRaw === null || snapshot.sourceRaw === undefined) ok = safeRemove(BANK_SOURCE_KEY) && ok;
+    else ok = safeSet(BANK_SOURCE_KEY, snapshot.sourceRaw) && ok;
+    return ok;
   }
 
   function storeBank(data) {
     const payload = { format: "minkao-public-bank-v1", version: 1, importedAt: new Date().toISOString(), questions: data.questions };
-    safeSet(BANK_KEY, JSON.stringify(payload));
-    bankQuestions = data.questions;
-    bankMeta = { source: "imported", importedAt: payload.importedAt, count: data.questions.length };
+    const serialized = JSON.stringify(payload);
+    const snapshot = captureBankStorage();
+    if (!safeSet(BANK_KEY, serialized)) return false;
+    if (!safeSet(BANK_SOURCE_KEY, BANK_SOURCE_IMPORTED)) {
+      restoreBankStorage(snapshot);
+      return false;
+    }
+    importedBank = { raw: serialized, data: payload, questions: data.questions, importedAt: payload.importedAt, count: data.questions.length };
+    importedBankInvalid = false;
+    applyBankSource(BANK_SOURCE_IMPORTED);
+    return true;
   }
 
   function byIdMap() {
@@ -306,6 +353,23 @@
     showView("session");
   }
 
+  function endSession() {
+    if (!state.session) return;
+    if (!window.confirm("结束将丢弃本次未提交练习，且不计入学习记录。确定继续？")) return;
+    const prevStateJson = JSON.stringify(state);
+    const prevReview = review;
+    state.session = null;
+    review = null;
+    if (!saveState()) {
+      state = JSON.parse(prevStateJson);
+      review = prevReview;
+      setStatus("练习结束未能保存，已保留当前练习。", "error");
+      renderSession();
+      return;
+    }
+    showView("daily");
+  }
+
   function showView(next) {
     view = next;
     if (next !== "session") review = null;
@@ -496,7 +560,9 @@
     const submit = el("button", { class: "btn ghost", text: "提交本组", type: "button" });
     submit.disabled = !sessionAllAnswered(session, map);
     submit.addEventListener("click", finishSession);
-    nav.append(prev, next, submit);
+    const end = el("button", { class: "btn ghost", text: "结束练习", type: "button" });
+    end.addEventListener("click", endSession);
+    nav.append(prev, next, submit, end);
     wrap.appendChild(nav);
     wrap.appendChild(el("p", { class: "muted hint", text: "键盘：数字键 1-9 选择/切换选项，← → 翻题。" }));
     main.appendChild(wrap);
@@ -660,6 +726,11 @@
     bank.appendChild(el("h3", { text: "题库" }));
     bank.appendChild(el("p", { class: "muted", text: `当前来源：${bankMeta.source === "imported" ? "已导入 JSON" : "内置示例"} · 题量 ${bankMeta.count}` }));
     if (bankMeta.importedAt) bank.appendChild(el("p", { class: "muted", text: `导入时间：${bankMeta.importedAt}` }));
+    if (importedBank) {
+      bank.appendChild(el("p", { class: "muted", text: `已保存导入题库：${importedBank.count} 题${importedBank.importedAt ? ` · 导入时间 ${importedBank.importedAt}` : ""}。切换题库不会删除学习数据。` }));
+    } else if (importedBankInvalid) {
+      bank.appendChild(el("p", { class: "notice error", text: "已保存的导入题库无效，暂不能切换或导出；可重新导入或清空数据。" }));
+    }
     const bankRow = el("div", { class: "btn-row" });
     const bankInput = el("input", { type: "file", accept: ".json,application/json", id: "bank-file", class: "file-input" });
     const bankBtn = el("button", { class: "btn", text: "导入题库 JSON", type: "button" });
@@ -667,6 +738,19 @@
     bankInput.addEventListener("change", () => handleBankFile(bankInput.files && bankInput.files[0]));
     bankRow.append(bankInput, bankBtn);
     bank.appendChild(bankRow);
+    const sourceRow = el("div", { class: "btn-row" });
+    const builtinBtn = el("button", { class: "btn", text: "切回内置题库", type: "button" });
+    builtinBtn.addEventListener("click", () => switchBankSource(BANK_SOURCE_BUILTIN));
+    const importedBtn = el("button", { class: "btn", text: "切回已导入题库", type: "button" });
+    importedBtn.disabled = !importedBank;
+    importedBtn.title = importedBank ? "切换到已保存的导入题库" : "没有有效的已导入题库";
+    importedBtn.addEventListener("click", () => switchBankSource(BANK_SOURCE_IMPORTED));
+    const exportBankBtn = el("button", { class: "btn", text: "导出已导入题库 JSON", type: "button" });
+    exportBankBtn.disabled = !importedBank;
+    exportBankBtn.addEventListener("click", exportImportedBank);
+    sourceRow.append(builtinBtn, importedBtn, exportBankBtn);
+    bank.appendChild(sourceRow);
+    bank.appendChild(el("p", { class: "muted hint", text: "切换题库只改变当前使用的题库；进度、错题与每日安排按题目 ID 保留，另一题库的错题会暂时隐藏，切回后恢复。存在未提交练习时请先提交或明确结束。" }));
     wrap.appendChild(bank);
     const personal = el("div", { class: "data-block" });
     personal.appendChild(el("h3", { text: "个人数据" }));
@@ -690,6 +774,47 @@
     const status = el("p", { class: "notice", id: "io-status", text: " " });
     wrap.appendChild(status);
     main.appendChild(wrap);
+  }
+
+  function bankSourceName(source) {
+    return source === BANK_SOURCE_IMPORTED ? "已导入题库" : "内置题库";
+  }
+
+  function switchBankSource(source) {
+    if (source !== BANK_SOURCE_BUILTIN && source !== BANK_SOURCE_IMPORTED) return;
+    if (source === bankSource) {
+      setIOStatus(`当前已在使用${bankSourceName(source)}。`, "");
+      return;
+    }
+    if (source === BANK_SOURCE_IMPORTED && !importedBank) {
+      setIOStatus("没有有效的已导入题库可切换。", "error");
+      return;
+    }
+    if (state.session) {
+      setIOStatus("当前有未提交练习，请先回到练习提交，或在练习页明确结束后再切换题库。", "error");
+      return;
+    }
+    if (!window.confirm(`切换到${bankSourceName(source)}不会删除学习数据、错题本或每日安排。继续吗？`)) {
+      setIOStatus("已取消切换。", "");
+      return;
+    }
+    if (!safeSet(BANK_SOURCE_KEY, source)) {
+      setIOStatus("题库来源保存失败，未切换。", "error");
+      return;
+    }
+    applyBankSource(source);
+    renderData();
+    setIOStatus(`已切换到${bankSourceName(source)}；学习数据已保留。`, "ok");
+  }
+
+  function exportImportedBank() {
+    if (!importedBank) {
+      setIOStatus("没有有效的已导入题库可导出。", "error");
+      return;
+    }
+    const text = importedBank.raw || JSON.stringify(importedBank.data, null, 2);
+    downloadText(text, `minkao-imported-bank-${L.todayKey()}.json`, "application/json;charset=utf-8");
+    setIOStatus("已导出已导入题库 JSON。", "ok");
   }
 
   function setStatus(msg, type) {
@@ -728,10 +853,25 @@
         setIOStatus("已取消导入。", "");
         return;
       }
-      storeBank(valid);
+      const prevStateJson = JSON.stringify(state);
+      const prevReview = review;
+      const bankSnapshot = captureBankStorage();
+      const hadSession = !!state.session;
+      if (!storeBank(valid)) {
+        setIOStatus("题库保存失败，未导入。", "error");
+        return;
+      }
       state.session = null;
       review = null;
-      saveState();
+      if (hadSession && !saveState()) {
+        restoreBankStorage(bankSnapshot);
+        loadBank();
+        state = JSON.parse(prevStateJson);
+        review = prevReview;
+        renderData();
+        setIOStatus("学习数据保存失败，题库导入已回滚。", "error");
+        return;
+      }
       renderData();
       setIOStatus(`题库导入成功：${valid.questions.length} 题。`, "ok");
     } catch (err) {
@@ -750,8 +890,8 @@
     setIOStatus("已导出学习数据 JSON。", "ok");
   }
 
-  function downloadJson(obj, filename) {
-    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json;charset=utf-8" });
+  function downloadText(text, filename, type) {
+    const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -760,6 +900,10 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadJson(obj, filename) {
+    downloadText(JSON.stringify(obj, null, 2), filename, "application/json;charset=utf-8");
   }
 
   async function handlePersonalFile(file) {
@@ -771,11 +915,19 @@
       if (!valid.ok) throw new Error(valid.errors.slice(0, 5).join("；") + (valid.errors.length > 5 ? "；等" : ""));
       const ok = window.confirm("导入将覆盖当前浏览器中的学习记录、错题本、历史，并结束未提交练习。确定继续？");
       if (!ok) { setIOStatus("已取消导入。", ""); return; }
+      const prevStateJson = JSON.stringify(state);
+      const prevReview = review;
       state.progress = valid.data.progress;
       state.history = valid.data.history;
       state.session = null;
       review = null;
-      saveState();
+      if (!saveState()) {
+        state = JSON.parse(prevStateJson);
+        review = prevReview;
+        renderData();
+        setIOStatus("学习数据保存失败，未导入。", "error");
+        return;
+      }
       renderData();
       setIOStatus("学习数据导入成功。", "ok");
     } catch (err) {
@@ -786,13 +938,30 @@
   function resetAll() {
     const ok = window.confirm("确定清空本机全部数据吗？该操作不可恢复。\n将删除学习记录、错题本、每日安排与已导入题库。");
     if (!ok) return;
-    safeRemove(STATE_KEY);
-    safeRemove(BANK_KEY);
+    const snapshot = {
+      state: safeGet(STATE_KEY),
+      bank: safeGet(BANK_KEY),
+      source: safeGet(BANK_SOURCE_KEY)
+    };
+    const removedState = safeRemove(STATE_KEY);
+    const removedBank = safeRemove(BANK_KEY);
+    const removedSource = safeRemove(BANK_SOURCE_KEY);
+    if (!removedState || !removedBank || !removedSource) {
+      if (snapshot.state === null || snapshot.state === undefined) safeRemove(STATE_KEY); else safeSet(STATE_KEY, snapshot.state);
+      if (snapshot.bank === null || snapshot.bank === undefined) safeRemove(BANK_KEY); else safeSet(BANK_KEY, snapshot.bank);
+      if (snapshot.source === null || snapshot.source === undefined) safeRemove(BANK_SOURCE_KEY); else safeSet(BANK_SOURCE_KEY, snapshot.source);
+      renderData();
+      setIOStatus("清空失败：浏览器存储不可用，数据未改变。", "error");
+      return;
+    }
     state = defaultState();
+    bankSource = BANK_SOURCE_BUILTIN;
+    importedBank = null;
+    importedBankInvalid = false;
     bankQuestions = SAMPLE.slice();
     bankMeta = { source: "sample", importedAt: null, count: SAMPLE.length };
     review = null;
-    setIOStatus("已重置为初始状态。", "ok");
+    setStatus("已重置为初始状态。", "ok");
     showView("daily");
   }
 
