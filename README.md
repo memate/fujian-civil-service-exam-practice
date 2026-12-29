@@ -10,7 +10,7 @@
 - `styles.css`：响应式样式，适配手机与桌面
 - `app.js`：界面交互、本地状态、题库来源切换、导入导出、重置
 - `logic.js`：纯逻辑（判分、选题、间隔重练、校验、统计）
-- `questions.js`：内置 185 道原创模拟题
+- `questions.js`：内置 218 道原创模拟题
 - `sample-bank.example.json`：题库导入格式示例
 - `test/logic.test.js`：Node 标准库测试
 - `test/app-bank-source.test.js`：模拟浏览器存储/DOM 的题库来源与导入导出测试
@@ -112,7 +112,7 @@ node --test test/logic.test.js test/app-bank-source.test.js
 
 ## 限制
 
-- 仅 185 道原创模拟题，不能替代系统刷题；可导入自有题库扩展。
+- 仅 218 道原创模拟题，不能替代系统刷题；可导入自有题库扩展。
 - 间隔重练与统计基于本机记录，不同步多设备。
 - 浏览器差异可能影响 `localStorage` 容量与文件下载体验。
 - 除用户明确授权范围外，本项目不附带额外开源许可；公开分发或再授权请自行确认权利。
